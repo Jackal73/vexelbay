@@ -10,7 +10,7 @@ export interface NeonUserRecord {
 
 // Finds a user from neon_auth.user by ID (UUID) or email
 export const findNeonUser = async (filter: {
-  id: string;
+  id?: string;
   email?: string;
 }): Promise<NeonUserRecord | null> => {
   try {
