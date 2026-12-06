@@ -102,15 +102,47 @@ export const requireAuth = async (
   const user = await verifyAuthToken(token);
 
   if (!user) {
-    res
-      .status(401)
-      .json({
-        success: false,
-        message: "Unauthorized: Invalid or expired token",
-      });
+    res.status(401).json({
+      success: false,
+      message: "Unauthorized: Invalid or expired token",
+    });
     return;
   }
 
   req.user = user;
   next();
+};
+
+export const optionalAuth = async (
+  req: AuthenticatedRequest,
+  _res: Response,
+  next: NextFunction,
+): Promise<void> => {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith("Bearer ")) {
+    const token = authHeader.split(" ")[1];
+    const user = await verifyAuthToken(token);
+    if (user) {
+      req.user = user;
+    }
+  }
+  next();
+};
+
+export const requireRole = (
+  roles: Array<"admin" | "merchant" | "customer">,
+) => {
+  return (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction,
+  ): void => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      res
+        .status(403)
+        .json({ success: false, message: "Forbidden: Access denied" });
+      return;
+    }
+    next();
+  };
 };
