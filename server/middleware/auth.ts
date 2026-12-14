@@ -63,11 +63,7 @@ export const verifyAuthToken = async (
     });
 
     let role: "admin" | "merchant" | "customer" = "customer";
-    if (
-      u?.role === "admin" ||
-      payload.role === "admin" ||
-      effectiveEmail.includes("admin@")
-    ) {
+    if (u?.role === "admin" || payload.role === "admin") {
       role = "admin";
     } else if (store || u?.role === "merchant" || payload.role === "merchant") {
       role = "merchant";
