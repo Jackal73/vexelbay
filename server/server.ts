@@ -2,13 +2,16 @@ import "dotenv/config";
 import express, { Request, Response } from "express";
 import cors from "cors";
 import categoryRouter from "./routes/categoryRoutes.js";
+import uploadRouter from "./routes/uploadRoutes.js";
 
 const app = express();
 
 // Middleware
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: "15mb" }));
+app.use(express.urlencoded({ extended: true, limit: "15mb" }));
 
+// Configs
 const port = process.env.PORT || 3000;
 
 app.get("/", (req: Request, res: Response) => {
@@ -17,6 +20,7 @@ app.get("/", (req: Request, res: Response) => {
 
 // API routes
 app.use("/api/categories", categoryRouter);
+app.use("/api/upload", uploadRouter);
 
 app.listen(port, () => {
   console.log(`Server is running at http://localhost:${port}`);
