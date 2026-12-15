@@ -55,7 +55,7 @@ export const getCategories = async (
     console.error("getCategories error:", error);
     res.status(500).json({
       success: false,
-      message: error?.message || "Failed to fetch categories",
+      message: "Failed to fetch categories",
     });
   }
 };
@@ -71,7 +71,7 @@ export const createCategory = async (
       return;
     }
     const { name } = req.body;
-    if (!name?.trim()) {
+    if (typeof name !== "string" || !name.trim()) {
       res
         .status(400)
         .json({ success: false, message: "Category name is required" });
@@ -87,7 +87,7 @@ export const createCategory = async (
     console.error("createCategory error:", error);
     res.status(500).json({
       success: false,
-      message: error?.message || "Failed to create category",
+      message: "Failed to create category",
     });
   }
 };
@@ -110,7 +110,7 @@ export const deleteCategory = async (
     console.error("deleteCategory error:", error);
     res.status(500).json({
       success: false,
-      message: error?.message || "Failed to delete category",
+      message: "Failed to delete category",
     });
   }
 };
