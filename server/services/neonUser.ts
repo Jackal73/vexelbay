@@ -43,14 +43,14 @@ export const updateNeonUserRole = async (
   userId: string,
   role: string,
 ): Promise<void> => {
-  try {
-    await prisma.$executeRaw`
+  const updatedRows = await prisma.$executeRaw`
             UPDATE neon_auth.user 
             SET role = ${role}, "updatedAt" = NOW() 
             WHERE id = ${userId}::uuid AND (role IS NULL OR role != 'admin')
         `;
-  } catch (e) {
-    console.error(e);
+
+  if (updatedRows !== 1) {
+    throw new Error("Unable to update user role");
   }
 };
 

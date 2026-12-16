@@ -16,8 +16,8 @@ const storeRouter = Router();
 // Merchant Routes
 storeRouter.post("/", requireAuth, createStore);
 storeRouter.post("/onboard-merchant", requireAuth, onboardMerchant);
-storeRouter.get("me", requireAuth, getMyStore);
-storeRouter.put("me", requireAuth, updateMyStore);
+storeRouter.get("/me", requireAuth, getMyStore);
+storeRouter.put("/me", requireAuth, updateMyStore);
 
 // Platform Admin routes
 storeRouter.get(
@@ -27,7 +27,7 @@ storeRouter.get(
   getAllStores,
 );
 storeRouter.get(
-  "/admin/all",
+  "/admin/merchants",
   requireAuth,
   requireRole(["admin"]),
   getAllMerchants,
