@@ -37,3 +37,60 @@ export const findNeonUser = async (filter: {
   }
   return null;
 };
+
+// Updates role on neon_auth.user (never overwrites or alters an admin user)
+export const updateNeonUserRole = async (
+  userId: string,
+  role: string,
+): Promise<void> => {
+  try {
+    await prisma.$executeRaw`
+            UPDATE neon_auth.user 
+            SET role = ${role}, "updatedAt" = NOW() 
+            WHERE id = ${userId}::uuid AND (role IS NULL OR role != 'admin')
+        `;
+  } catch (e) {
+    console.error(e);
+  }
+};
+
+// Counts merchants in neon_auth.user
+// export const countNeonMerchants = async (): Promise<number> => {};
+
+// Finds all merchants in neon_auth.user
+export const findNeonMerchants = async (): Promise<NeonUserRecord[]> => {
+  try {
+    return await prisma.$queryRaw<NeonUserRecord[]>`
+            SELECT id, name, email, role, "createdAt" as "createdAt" 
+            FROM neon_auth.user 
+            WHERE role = 'merchant' 
+            ORDER BY "createdAt" DESC
+        `;
+  } catch (e) {
+    console.error(e);
+    return [];
+  }
+};
+
+// Maps a list of user IDs to user records for efficient joining
+export const findNeonUsersByIds = async (
+  ids: string[],
+): Promise<Record<string, NeonUserRecord>> => {
+  if (!ids || ids.length === 0) return {};
+  try {
+    const uniqueIds = Array.from(new Set(ids.filter(Boolean)));
+    const rows = await prisma.$queryRaw<NeonUserRecord[]>`
+            SELECT id, name, email, role, "createdAt" as "createdAt"
+            FROM neon_auth.user
+            WHERE id::text = ANY(${uniqueIds})
+        `;
+    const map: Record<string, NeonUserRecord> = {};
+    for (const row of rows) {
+      map[row.id] = row;
+    }
+    return map;
+  } catch (e) {
+    console.error(e);
+    return {};
+  }
+};
