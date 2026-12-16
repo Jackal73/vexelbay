@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import { AuthenticatedRequest } from "../middleware/auth.js";
 import { prisma } from "../config/prisma.js";
 
+// Helper to generate clean slug
 const generateSlug = (text: string) =>
   text
     .toString()

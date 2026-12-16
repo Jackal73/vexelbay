@@ -64,13 +64,10 @@ export const uploadSingle = async (
     const url = await uploadToCloudinary(req.file.buffer, "vexelbay", {
       mimetype: req.file.mimetype,
       filename: req.file.originalname,
-    }).catch(
-      () =>
-        `data:${req.file!.mimetype};base64,${req.file!.buffer.toString("base64")}`,
-    );
+    });
     res.json({ success: true, url });
   } catch (error: any) {
-    console.log("error?.message");
+    console.error("uploadSingle failed:", error);
     res.status(500).json({
       success: false,
       message: "Image upload failed",
@@ -96,15 +93,12 @@ export const uploadMultiple = async (
         uploadToCloudinary(file.buffer, "vexelbay", {
           mimetype: file.mimetype,
           filename: file.originalname,
-        }).catch(
-          () =>
-            `data:${file.mimetype};base64,${file.buffer.toString("base64")}`,
-        ),
+        }),
       ),
     );
     res.json({ success: true, urls });
   } catch (error: any) {
-    console.log("error?.message");
+    console.error("uploadMultiple failed:", error);
     res.status(500).json({
       success: false,
       message: "Images upload failed",
@@ -152,7 +146,7 @@ export const aiTransform = async (
       action,
     });
   } catch (error: any) {
-    console.log(error?.massage);
+    console.error("aiTransform failed:", error);
     res
       .status(500)
       .json({ success: false, message: "AI transformation failed" });
@@ -208,7 +202,7 @@ export const generateOnModelImage = async (
     prompt: params.prompt,
     reference_images: [
       { source_type: "url", url: params.modelImageUrl },
-      { sourceType: "url", url: params.productImageUrl },
+      { source_type: "url", url: params.productImageUrl },
     ],
     model: {
       mode: "auto",
