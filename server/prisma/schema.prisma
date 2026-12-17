@@ -65,7 +65,7 @@ model products {
 
 model stores {
   id                      Int          @id @default(autoincrement())
-  merchant_id             String?      @db.Uuid
+  merchant_id             String?      @unique @db.Uuid
   name                    String       @db.VarChar(255)
   slug                    String       @unique @db.VarChar(255)
   logo_url                String?

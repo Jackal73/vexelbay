@@ -69,7 +69,7 @@ export const createStore = async (
       accent_color = "#059669",
     } = req.body;
 
-    if (!name) {
+    if (typeof name !== "string" || !name.trim()) {
       res
         .status(400)
         .json({ success: false, message: "Store name is required" });
@@ -92,6 +92,10 @@ export const createStore = async (
       return;
     }
 
+    // Update the role before inserting so a failure does not leave a store
+    // that would prevent the merchant from retrying creation.
+    await updateNeonUserRole(merchantId, "merchant");
+
     const newStore = await prisma.stores.create({
       data: {
         merchant_id: merchantId,
@@ -110,9 +114,6 @@ export const createStore = async (
         accent_color: accent_color?.trim() || "#059669",
       },
     });
-
-    // Update user role to merchant
-    await updateNeonUserRole(merchantId, "merchant");
 
     res.status(201).json({
       success: true,
@@ -228,12 +229,19 @@ export const updateMyStore = async (
     } = req.body;
     const VALID_HEROES = ["hero1", "hero2", "hero3", "hero4"];
 
+    if (name !== undefined && (typeof name !== "string" || !name.trim())) {
+      res
+        .status(400)
+        .json({ success: false, message: "Store name is invalid" });
+      return;
+    }
+
     const updated = await prisma.stores.update({
       where: { id: store.id },
       data: {
         ...Object.fromEntries(
           Object.entries({
-            name,
+            name: name === undefined ? undefined : name.trim(),
             description,
             logo_url,
             banner_url,

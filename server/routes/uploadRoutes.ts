@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { upload } from "../middleware/upload.js";
+import { handleUploadError, upload } from "../middleware/upload.js";
 import { requireAuth } from "../middleware/auth.js";
 import {
   uploadSingle,
@@ -10,11 +10,18 @@ import {
 
 const uploadRouter = Router();
 
-uploadRouter.post("/single", requireAuth, upload.single("image"), uploadSingle);
+uploadRouter.post(
+  "/single",
+  requireAuth,
+  upload.single("image"),
+  handleUploadError,
+  uploadSingle,
+);
 uploadRouter.post(
   "/multiple",
   requireAuth,
   upload.array("images", 5),
+  handleUploadError,
   uploadMultiple,
 );
 uploadRouter.post("/ai-transform", requireAuth, aiTransform);
