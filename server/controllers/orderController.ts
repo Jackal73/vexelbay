@@ -5,6 +5,7 @@ import { randomBytes } from "crypto";
 
 const generateOrderNumber = () =>
   `ORD-${Date.now().toString(36).toUpperCase()}-${randomBytes(5).toString("hex").toUpperCase()}`;
+const generateReceiptToken = () => randomBytes(32).toString("hex");
 
 const findStore = (where: { slug?: string; id?: number }) =>
   prisma.stores.findUnique({ where: where as any });
@@ -106,6 +107,7 @@ export const createOrder = async (
     const shippingFee = Number(targetStore.shipping_fee) || 0;
     const freeThreshold = Number(targetStore.free_shipping_threshold) || 0;
     const customerId = req.user?.id || null;
+    const receiptToken = generateReceiptToken();
 
     const order = await prisma.$transaction(async (transaction) => {
       let subtotal = 0;
@@ -157,6 +159,7 @@ export const createOrder = async (
       return transaction.orders.create({
         data: {
           order_number: generateOrderNumber(),
+          receipt_token: receiptToken,
           store_id: targetStore.id,
           customer_id: customerId,
           customer_name: customerName.trim(),
@@ -176,9 +179,13 @@ export const createOrder = async (
       });
     });
 
-    res
-      .status(201)
-      .json({ success: true, message: "Order placed successfully", order });
+    const { receipt_token: _receiptToken, ...orderResponse } = order;
+    res.status(201).json({
+      success: true,
+      message: "Order placed successfully",
+      receiptToken,
+      order: orderResponse,
+    });
   } catch (error: any) {
     if (error instanceof CheckoutValidationError) {
       res.status(400).json({ success: false, message: error.message });
@@ -215,7 +222,10 @@ export const getMerchantOrders = async (
       orderBy: { created_at: "desc" },
     });
 
-    res.json({ success: true, orders });
+    res.json({
+      success: true,
+      orders: orders.map(({ receipt_token: _receiptToken, ...order }) => order),
+    });
   } catch (error: any) {
     console.error("getMerchantOrders error:", error);
     res.status(500).json({ success: false, message: "Failed to fetch orders" });
@@ -291,10 +301,11 @@ export const updateOrderStatus = async (
       },
     });
 
+    const { receipt_token: _receiptToken, ...orderResponse } = updated;
     res.json({
       success: true,
       message: "Order updated successfully",
-      order: updated,
+      order: orderResponse,
     });
   } catch (error: any) {
     console.error("updateOrderStatus error:", error);
@@ -310,12 +321,27 @@ export const getOrderReceipt = async (
   res: Response,
 ): Promise<void> => {
   try {
-    const ident = String(req.params.orderIdentifier);
-    const parsedId = !isNaN(Number(ident)) ? Number(ident) : -1;
+    const receiptToken = String(req.params.receiptToken);
 
-    const raw = await prisma.orders.findFirst({
-      where: { OR: [{ order_number: ident }, { id: parsedId }] },
-      include: {
+    const raw = await prisma.orders.findUnique({
+      where: { receipt_token: receiptToken },
+      select: {
+        order_number: true,
+        customer_name: true,
+        customer_email: true,
+        customer_phone: true,
+        shipping_address: true,
+        items: true,
+        subtotal: true,
+        discount: true,
+        shipping_cost: true,
+        total: true,
+        coupon_code: true,
+        payment_status: true,
+        payment_method: true,
+        order_status: true,
+        tracking_number: true,
+        created_at: true,
         stores: {
           select: {
             name: true,
@@ -332,11 +358,11 @@ export const getOrderReceipt = async (
       res.status(404).json({ success: false, message: "Order not found" });
       return;
     }
-    const { stores, ...rest } = raw;
+    const { stores, ...order } = raw;
     res.json({
       success: true,
       order: {
-        ...rest,
+        ...order,
         store_name: stores?.name || null,
         store_slug: stores?.slug || null,
         store_currency: stores?.currency || "USD",
@@ -381,7 +407,14 @@ export const getCustomerOrders = async (
       ],
     };
 
-    if (targetStore) {
+    // if (targetStore) {
+    //   whereClause.store_id = targetStore.id;
+    // }
+    if (storeSlug || storeId) {
+      if (!targetStore) {
+        res.json({ success: true, orders: [] });
+        return;
+      }
       whereClause.store_id = targetStore.id;
     }
     const rawOrders = await prisma.orders.findMany({
@@ -391,12 +424,14 @@ export const getCustomerOrders = async (
       },
       orderBy: { created_at: "desc" },
     });
-    const orders = rawOrders.map(({ stores, ...rest }) => ({
-      ...rest,
-      store_name: stores?.name || null,
-      store_slug: stores?.slug || null,
-      store_currency: stores?.currency || "USD",
-    }));
+    const orders = rawOrders.map(
+      ({ receipt_token: _receiptToken, stores, ...rest }) => ({
+        ...rest,
+        store_name: stores?.name || null,
+        store_slug: stores?.slug || null,
+        store_currency: stores?.currency || "USD",
+      }),
+    );
     res.json({ success: true, orders });
   } catch (error: any) {
     console.error("getCustomerOrders error:", error);

@@ -20,6 +20,7 @@ model categories {
 model orders {
   id               Int       @id @default(autoincrement())
   order_number     String    @unique @db.VarChar(100)
+  receipt_token    String    @unique @db.VarChar(64)
   store_id         Int?
   customer_id      String?   @db.Uuid
   customer_name    String    @db.VarChar(255)

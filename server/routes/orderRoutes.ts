@@ -12,7 +12,7 @@ const orderRouter = Router();
 
 // Public checkout & receipts
 orderRouter.post("/checkout", optionalAuth, createOrder);
-orderRouter.get("/receipt/:orderIdentifier", getOrderReceipt);
+orderRouter.get("/receipt/:receiptToken", getOrderReceipt);
 
 // Customer order history
 orderRouter.get("/customer/my-orders", requireAuth, getCustomerOrders);
