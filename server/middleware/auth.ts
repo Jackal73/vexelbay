@@ -1,12 +1,13 @@
 import { Request, Response, NextFunction } from "express";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { findNeonUser } from "../services/neonUser.js";
+import { findNeonUser, NeonUserLookupError } from "../services/neonUser.js";
 import { prisma } from "../config/prisma.js";
 
 export interface AuthUser {
   id: string;
   name: string;
   email: string;
+  emailVerified: boolean;
   role: "admin" | "merchant" | "customer";
   store_id?: number | null;
 }
@@ -73,11 +74,34 @@ export const verifyAuthToken = async (
       id: effectiveId,
       name: effectiveName,
       email: effectiveEmail,
+      emailVerified: u?.emailVerified === true,
       role,
       store_id: role === "admin" ? null : store?.id || null,
     };
-  } catch {
+  } catch (error) {
+    if (error instanceof NeonUserLookupError) {
+      throw error;
+    }
     return null;
+  }
+};
+
+const getAuthUserOrRespond = async (
+  token: string,
+  res: Response,
+): Promise<AuthUser | null> => {
+  try {
+    return await verifyAuthToken(token);
+  } catch (error) {
+    if (error instanceof NeonUserLookupError) {
+      res.setHeader("Retry-After", "5");
+      res.status(503).json({
+        success: false,
+        message: "Authentication is temporarily unavailable. Please retry.",
+      });
+      return null;
+    }
+    throw error;
   }
 };
 
@@ -95,7 +119,8 @@ export const requireAuth = async (
   }
 
   const token = authHeader.split(" ")[1];
-  const user = await verifyAuthToken(token);
+  const user = await getAuthUserOrRespond(token, res);
+  if (res.headersSent) return;
 
   if (!user) {
     res.status(401).json({
@@ -111,13 +136,14 @@ export const requireAuth = async (
 
 export const optionalAuth = async (
   req: AuthenticatedRequest,
-  _res: Response,
+  res: Response,
   next: NextFunction,
 ): Promise<void> => {
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith("Bearer ")) {
     const token = authHeader.split(" ")[1];
-    const user = await verifyAuthToken(token);
+    const user = await getAuthUserOrRespond(token, res);
+    if (res.headersSent) return;
     if (user) {
       req.user = user;
     }

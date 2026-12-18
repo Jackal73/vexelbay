@@ -5,7 +5,15 @@ export interface NeonUserRecord {
   name: string | null;
   email: string;
   role: string | null;
+  emailVerified?: boolean | null;
   createdAt?: Date | null;
+}
+
+export class NeonUserLookupError extends Error {
+  constructor() {
+    super("Neon Auth user lookup failed");
+    this.name = "NeonUserLookupError";
+  }
 }
 
 // Finds a user from neon_auth.user by ID (UUID) or email
@@ -16,7 +24,7 @@ export const findNeonUser = async (filter: {
   try {
     if (filter.id) {
       const rows = await prisma.$queryRaw<NeonUserRecord[]>`
-      SELECT id, name, email,role, "createdAt" as "createdAt"
+      SELECT id, name, email, role, "emailVerified" as "emailVerified", "createdAt" as "createdAt"
       FROM neon_auth.user
       WHERE id = ${filter.id}::uuid
       LIMIT 1
@@ -25,15 +33,16 @@ export const findNeonUser = async (filter: {
     }
     if (filter.email) {
       const rows = await prisma.$queryRaw<NeonUserRecord[]>`
-      SELECT id, name, email,role, "createdAt" as "createdAt"
+      SELECT id, name, email, role, "emailVerified" as "emailVerified", "createdAt" as "createdAt"
       FROM neon_auth.user
       WHERE LOWER(email) = ${filter.email.trim().toLowerCase()}
       LIMIT 1
       `;
       return rows[0] || null;
     }
-  } catch (e) {
-    console.error(e);
+  } catch (error) {
+    console.error("findNeonUser lookup failed:", error);
+    throw new NeonUserLookupError();
   }
   return null;
 };
