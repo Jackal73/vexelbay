@@ -407,9 +407,6 @@ export const getCustomerOrders = async (
       ],
     };
 
-    // if (targetStore) {
-    //   whereClause.store_id = targetStore.id;
-    // }
     if (storeSlug || storeId) {
       if (!targetStore) {
         res.json({ success: true, orders: [] });

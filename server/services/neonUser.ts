@@ -9,6 +9,13 @@ export interface NeonUserRecord {
   createdAt?: Date | null;
 }
 
+export class NeonUserLookupError extends Error {
+  constructor() {
+    super("Neon Auth user lookup failed");
+    this.name = "NeonUserLookupError";
+  }
+}
+
 // Finds a user from neon_auth.user by ID (UUID) or email
 export const findNeonUser = async (filter: {
   id?: string;
@@ -33,8 +40,9 @@ export const findNeonUser = async (filter: {
       `;
       return rows[0] || null;
     }
-  } catch (e) {
-    console.error(e);
+  } catch (error) {
+    console.error("findNeonUser lookup failed:", error);
+    throw new NeonUserLookupError();
   }
   return null;
 };
