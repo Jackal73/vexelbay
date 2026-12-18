@@ -1,12 +1,15 @@
 import { Request, Response } from "express";
 import { AuthenticatedRequest } from "../middleware/auth.js";
 import { prisma } from "../config/prisma.js";
+import { randomBytes } from "crypto";
 
 const generateOrderNumber = () =>
-  `ORD-${Date.now().toString(36).toUpperCase()}-{$Math.floor(1000+Math.random() * 9000)}`;
+  `ORD-${Date.now().toString(36).toUpperCase()}-${randomBytes(5).toString("hex").toUpperCase()}`;
 
 const findStore = (where: { slug?: string; id?: number }) =>
   prisma.stores.findUnique({ where: where as any });
+
+class CheckoutValidationError extends Error {}
 
 export const createOrder = async (
   req: AuthenticatedRequest,
@@ -23,11 +26,17 @@ export const createOrder = async (
       shippingAddress,
     } = req.body;
 
-    if (!items?.length) {
+    if (!Array.isArray(items) || !items.length) {
       res.status(400).json({ success: false, message: "Cart is empty" });
       return;
     }
-    if (!customerName || !customerEmail || !shippingAddress) {
+    if (
+      typeof customerName !== "string" ||
+      !customerName.trim() ||
+      typeof customerEmail !== "string" ||
+      !customerEmail.trim() ||
+      !shippingAddress
+    ) {
       res.status(400).json({
         success: false,
         message: "Customer details and shipping address are required",
@@ -35,10 +44,44 @@ export const createOrder = async (
       return;
     }
 
+    const hasStoreId = storeId !== undefined && storeId !== null;
+    const parsedStoreId = Number(storeId);
+    if (
+      hasStoreId &&
+      ((typeof storeId !== "number" && typeof storeId !== "string") ||
+        (typeof storeId === "string" && !storeId.trim()) ||
+        !Number.isInteger(parsedStoreId) ||
+        parsedStoreId <= 0)
+    ) {
+      res.status(400).json({ success: false, message: "Invalid store ID" });
+      return;
+    }
+
+    const validatedItems: Array<{ item: any; qty: number }> = [];
+    for (const item of items) {
+      const quantity = item?.quantity;
+      const qty = quantity === undefined ? 1 : Number(quantity);
+      if (
+        (quantity !== undefined &&
+          typeof quantity !== "number" &&
+          typeof quantity !== "string") ||
+        (typeof quantity === "string" && !quantity.trim()) ||
+        !Number.isInteger(qty) ||
+        qty < 1
+      ) {
+        res.status(400).json({
+          success: false,
+          message: "Each item quantity must be a positive integer",
+        });
+        return;
+      }
+      validatedItems.push({ item, qty });
+    }
+
     const targetStore = storeSlug
       ? await findStore({ slug: storeSlug })
-      : storeId
-        ? await findStore({ id: Number(storeId) })
+      : hasStoreId
+        ? await findStore({ id: parsedStoreId })
         : null;
     if (!targetStore) {
       res.status(404).json({ success: false, message: "Store not found" });
@@ -51,80 +94,87 @@ export const createOrder = async (
       return;
     }
 
-    let subtotal = 0;
-    const processedItems = [];
-
-    for (const item of items) {
-      const product = await prisma.products.findFirst({
-        where: { id: Number(item.productId), store_id: targetStore.id },
-      });
-      if (!product) {
-        res.status(400).json({
-          success: false,
-          message: `Product ${item.name || item.productId} no longer exists`,
-        });
-        return;
-      }
-
-      const qty = Math.max(1, Number(item.quantity) || 1);
-      if ((product.stock ?? 0) < qty) {
-        res.status(400).json({
-          success: false,
-          message: `Not enough stock for ${product.name}. Available: ${product.stock}`,
-        });
-        return;
-      }
-      const itemPrice = Number(product.price);
-      subtotal += itemPrice * qty;
-      const images = Array.isArray(product.images)
-        ? (product.images as string[])
-        : [];
-      processedItems.push({
-        productId: product.id,
-        name: product.name,
-        price: itemPrice,
-        quantity: qty,
-        variant: item.variant || null,
-        image: images[0] || null,
-      });
-      await prisma.products.update({
-        where: { id: product.id },
-        data: { stock: { decrement: qty } },
-      });
-    }
-
     const shippingFee = Number(targetStore.shipping_fee) || 0;
     const freeThreshold = Number(targetStore.free_shipping_threshold) || 0;
-    const shippingCost =
-      freeThreshold > 0 && subtotal >= freeThreshold ? 0 : shippingFee;
-    const total = Math.max(0, subtotal + shippingCost);
     const customerId = req.user?.id || null;
 
-    const order = await prisma.orders.create({
-      data: {
-        order_number: generateOrderNumber(),
-        store_id: targetStore.id,
-        customer_id: customerId,
-        customer_name: customerName.trim(),
-        customer_email: customerEmail.trim().toLowerCase(),
-        customer_phone: customerPhone || null,
-        shipping_address: shippingAddress,
-        items: processedItems,
-        subtotal,
-        discount: 0,
-        shipping_cost: shippingCost,
-        total,
-        coupon_code: null,
-        payment_status: "pending",
-        payment_method: "cc",
-        order_status: "placed",
-      },
+    const order = await prisma.$transaction(async (transaction) => {
+      let subtotal = 0;
+      const processedItems = [];
+
+      for (const { item, qty } of validatedItems) {
+        const product = await transaction.products.findFirst({
+          where: { id: Number(item.productId), store_id: targetStore.id },
+        });
+        if (!product) {
+          throw new CheckoutValidationError(
+            `Product ${item.name || item.productId} no longer exists`,
+          );
+        }
+
+        const stockUpdate = await transaction.products.updateMany({
+          where: {
+            id: product.id,
+            store_id: targetStore.id,
+            stock: { gte: qty },
+          },
+          data: { stock: { decrement: qty } },
+        });
+        if (stockUpdate.count === 0) {
+          throw new CheckoutValidationError(
+            `Not enough stock for ${product.name}`,
+          );
+        }
+
+        const itemPrice = Number(product.price);
+        subtotal += itemPrice * qty;
+        const images = Array.isArray(product.images)
+          ? (product.images as string[])
+          : [];
+        processedItems.push({
+          productId: product.id,
+          name: product.name,
+          price: itemPrice,
+          quantity: qty,
+          variant: item.variant || null,
+          image: images[0] || null,
+        });
+      }
+
+      const shippingCost =
+        freeThreshold > 0 && subtotal >= freeThreshold ? 0 : shippingFee;
+      const total = Math.max(0, subtotal + shippingCost);
+
+      return transaction.orders.create({
+        data: {
+          order_number: generateOrderNumber(),
+          store_id: targetStore.id,
+          customer_id: customerId,
+          customer_name: customerName.trim(),
+          customer_email: customerEmail.trim().toLowerCase(),
+          customer_phone: customerPhone || null,
+          shipping_address: shippingAddress,
+          items: processedItems,
+          subtotal,
+          discount: 0,
+          shipping_cost: shippingCost,
+          total,
+          coupon_code: null,
+          payment_status: "pending",
+          payment_method: "cc",
+          order_status: "placed",
+        },
+      });
     });
 
     res
       .status(201)
       .json({ success: true, message: "Order placed successfully", order });
   } catch (error: any) {
+    if (error instanceof CheckoutValidationError) {
+      res.status(400).json({ success: false, message: error.message });
+      return;
+    }
     console.error("createOrder error:", error);
     res.status(500).json({
       success: false,
