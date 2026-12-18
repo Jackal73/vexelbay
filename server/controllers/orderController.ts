@@ -11,6 +11,15 @@ const findStore = (where: { slug?: string; id?: number }) =>
 
 class CheckoutValidationError extends Error {}
 
+const ORDER_STATUSES = new Set([
+  "placed",
+  "processing",
+  "shipped",
+  "delivered",
+  "cancelled",
+]);
+const PAYMENT_STATUSES = new Set(["pending", "paid", "failed", "refunded"]);
+
 export const createOrder = async (
   req: AuthenticatedRequest,
   res: Response,
@@ -199,7 +208,9 @@ export const getMerchantOrders = async (
     const orders = await prisma.orders.findMany({
       where: {
         store_id: store.id,
-        ...(status ? { order_status: status as string } : {}),
+        ...(typeof status === "string" && status.trim()
+          ? { order_status: status.trim() }
+          : {}),
       },
       orderBy: { created_at: "desc" },
     });
@@ -227,6 +238,33 @@ export const updateOrderStatus = async (
     const { id } = req.params;
     const { order_status, tracking_number, payment_status } = req.body;
 
+    const hasOrderStatus =
+      order_status !== undefined &&
+      order_status !== null &&
+      !(typeof order_status === "string" && !order_status.trim());
+    const hasPaymentStatus =
+      payment_status !== undefined &&
+      payment_status !== null &&
+      !(typeof payment_status === "string" && !payment_status.trim());
+
+    if (
+      (hasOrderStatus &&
+        (typeof order_status !== "string" ||
+          !ORDER_STATUSES.has(order_status.trim()))) ||
+      (hasPaymentStatus &&
+        (typeof payment_status !== "string" ||
+          !PAYMENT_STATUSES.has(payment_status.trim()))) ||
+      (tracking_number !== undefined &&
+        tracking_number !== null &&
+        typeof tracking_number !== "string")
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Invalid order update fields",
+      });
+      return;
+    }
+
     const existing = await prisma.orders.findFirst({
       where: { id: Number(id), store_id: store.id },
     });
@@ -238,12 +276,18 @@ export const updateOrderStatus = async (
     const updated = await prisma.orders.update({
       where: { id: Number(id) },
       data: {
-        order_status: order_status || existing.order_status,
+        order_status: hasOrderStatus
+          ? order_status.trim()
+          : existing.order_status,
         tracking_number:
-          tracking_number !== undefined
-            ? tracking_number
-            : existing.tracking_number,
-        payment_status: payment_status || existing.payment_status,
+          tracking_number === undefined
+            ? existing.tracking_number
+            : tracking_number === null
+              ? null
+              : tracking_number.trim() || null,
+        payment_status: hasPaymentStatus
+          ? payment_status.trim()
+          : existing.payment_status,
       },
     });
 
