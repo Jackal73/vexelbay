@@ -7,6 +7,7 @@ export interface AuthUser {
   id: string;
   name: string;
   email: string;
+  emailVerified: boolean;
   role: "admin" | "merchant" | "customer";
   store_id?: number | null;
 }
@@ -73,6 +74,7 @@ export const verifyAuthToken = async (
       id: effectiveId,
       name: effectiveName,
       email: effectiveEmail,
+      emailVerified: u?.emailVerified === true,
       role,
       store_id: role === "admin" ? null : store?.id || null,
     };

@@ -383,7 +383,7 @@ export const getCustomerOrders = async (
   res: Response,
 ): Promise<void> => {
   try {
-    const { id: userId, email: userEmail } = req.user!;
+    const { id: userId, email: userEmail, emailVerified } = req.user!;
     const { storeSlug, storeId } = req.query;
     const targetStore = storeSlug
       ? await findStore({ slug: String(storeSlug) })
@@ -394,7 +394,7 @@ export const getCustomerOrders = async (
     const whereClause: any = {
       OR: [
         { customer_id: userId },
-        ...(userEmail
+        ...(emailVerified && userEmail
           ? [
               {
                 customer_email: {

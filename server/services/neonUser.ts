@@ -5,6 +5,7 @@ export interface NeonUserRecord {
   name: string | null;
   email: string;
   role: string | null;
+  emailVerified?: boolean | null;
   createdAt?: Date | null;
 }
 
@@ -16,7 +17,7 @@ export const findNeonUser = async (filter: {
   try {
     if (filter.id) {
       const rows = await prisma.$queryRaw<NeonUserRecord[]>`
-      SELECT id, name, email,role, "createdAt" as "createdAt"
+      SELECT id, name, email, role, "emailVerified" as "emailVerified", "createdAt" as "createdAt"
       FROM neon_auth.user
       WHERE id = ${filter.id}::uuid
       LIMIT 1
@@ -25,7 +26,7 @@ export const findNeonUser = async (filter: {
     }
     if (filter.email) {
       const rows = await prisma.$queryRaw<NeonUserRecord[]>`
-      SELECT id, name, email,role, "createdAt" as "createdAt"
+      SELECT id, name, email, role, "emailVerified" as "emailVerified", "createdAt" as "createdAt"
       FROM neon_auth.user
       WHERE LOWER(email) = ${filter.email.trim().toLowerCase()}
       LIMIT 1
