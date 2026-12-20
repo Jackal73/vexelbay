@@ -95,7 +95,7 @@ export const getPlatformAnalytics = async (
       totalMerchants,
       totalOrders,
       paidAgg,
-      storesWithStats,
+      rankedStores,
     ] = await Promise.all([
       prisma.stores.count(),
       prisma.stores.count({ where: { status: "active" } }),
@@ -106,34 +106,52 @@ export const getPlatformAnalytics = async (
         where: { payment_status: "paid" },
         _sum: { total: true },
       }),
-      prisma.stores.findMany({
-        include: {
-          orders: {
-            where: { payment_status: "paid" },
-            select: { total: true },
-          },
-          _count: { select: { orders: true } },
-        },
-      }),
+      prisma.$queryRaw<Array<{ id: number; revenue: string }>>`
+        SELECT stores.id,
+          COALESCE(SUM(orders.total) FILTER (WHERE orders.payment_status = 'paid'), 0)::text AS revenue
+        FROM stores
+        LEFT JOIN orders ON orders.store_id = stores.id
+        GROUP BY stores.id
+        ORDER BY COALESCE(SUM(orders.total) FILTER (WHERE orders.payment_status = 'paid'), 0) DESC, stores.id ASC
+        LIMIT 5
+      `,
     ]);
+    const storesWithStats = await prisma.stores.findMany({
+      where: { id: { in: rankedStores.map((store) => store.id) } },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        status: true,
+        merchant_id: true,
+        _count: { select: { orders: true } },
+      },
+    });
     const merchantIds = storesWithStats
       .map((s) => s.merchant_id)
       .filter(Boolean) as string[];
     const userMap = await findNeonUsersByIds(merchantIds);
+    const storesById = new Map(
+      storesWithStats.map((store) => [store.id, store]),
+    );
 
-    const topStores = storesWithStats
-      .map((s) => ({
-        id: s.id,
-        name: s.name,
-        slug: s.slug,
-        status: s.status,
-        merchant_name:
-          (s.merchant_id && userMap[s.merchant_id]?.name) || "Unknown",
-        order_count: s._count.orders,
-        revenue: s.orders.reduce((sum, o) => sum + Number(o.total), 0),
-      }))
-      .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, 5);
+    const topStores = rankedStores.flatMap(({ id, revenue }) => {
+      const store = storesById.get(id);
+      if (!store) return [];
+      return [
+        {
+          id: store.id,
+          name: store.name,
+          slug: store.slug,
+          status: store.status,
+          merchant_name:
+            (store.merchant_id && userMap[store.merchant_id]?.name) ||
+            "Unknown",
+          order_count: store._count.orders,
+          revenue: Number(revenue),
+        },
+      ];
+    });
 
     res.json({
       success: true,
