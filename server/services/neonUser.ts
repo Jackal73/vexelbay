@@ -64,7 +64,14 @@ export const updateNeonUserRole = async (
 };
 
 // Counts merchants in neon_auth.user
-// export const countNeonMerchants = async (): Promise<number> => {};
+export const countNeonMerchants = async (): Promise<number> => {
+  const rows = await prisma.$queryRaw<Array<{ count: bigint }>>`
+            SELECT COUNT(*) as count 
+            FROM neon_auth.user 
+            WHERE role = 'merchant'
+        `;
+  return Number(rows[0]?.count || 0);
+};
 
 // Finds all merchants in neon_auth.user
 export const findNeonMerchants = async (): Promise<NeonUserRecord[]> => {
