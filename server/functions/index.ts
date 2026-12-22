@@ -56,7 +56,8 @@ export default {
       if (path === "/stores/public/featured" || path === "/stores/featured") {
         const stores = await sql`
         SELECT id, name, slug, logo_url, banner_url, description, currency, created_at
-        FROM storesWHERE status = 'active'
+        FROM stores
+        WHERE status = 'active'
         ORDER BY created_at DESC
         LIMIT 12`;
 
@@ -83,8 +84,8 @@ export default {
             },
             403,
           );
-          return json({ success: true, store });
         }
+        return json({ success: true, store });
       }
 
       // Product by ID
@@ -98,7 +99,7 @@ export default {
   FROM products p
   LEFT JOIN categories c ON p.category_id = c.id
   LEFT JOIN stores s ON p.store_id = s.id
-  WHERE p.id = $(productId)
+  WHERE p.id = ${productId}
   LIMIT 1`;
         if (!product)
           return json({ success: false, message: "Product not found" }, 404);
