@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { DUMMY_USERS, DUMMY_STORES } from "../../assets/assets";
+
 import { useAuth, type User as AuthUserType } from "../../context/AuthContext";
 import {
   Mail,
