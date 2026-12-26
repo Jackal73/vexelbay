@@ -94,6 +94,22 @@ export const StoreSetup: React.FC = () => {
 
     setLoading(true);
     try {
+      const res = await api.post("/api/stores", {
+        name: name.trim(),
+        slug: slug.trim(),
+        description,
+        currency,
+        shipping_fee: Number(shippingFee) || 0,
+        freeShippingThreshold: Number(freeShippingThreshold) || 0,
+        logo_url: logoUrl,
+        banner_url: bannerUrl,
+        hero_style: "hero1",
+      });
+      if (res.data.success) {
+        setStore(res.data.store);
+        toast.success("Store created successfully!");
+        navigate("/merchant");
+      }
     } catch (err: any) {
       toast.error(err.response?.data?.message || "Failed to create store");
     } finally {
