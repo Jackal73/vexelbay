@@ -25,6 +25,7 @@ export const StoreSetup: React.FC = () => {
   const [bannerUrl, setBannerUrl] = useState("");
   const [loading, setLoading] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
 
   if (authLoading) {
     return (
@@ -69,6 +70,7 @@ export const StoreSetup: React.FC = () => {
     formData.append("image", file);
 
     if (field === "logo") setUploadingLogo(true);
+    else setUploadingBanner(true);
     try {
       const res = await api.post("/api/upload/single", formData, {
         headers: { "Content-Type": "multipart/form-data" },
@@ -82,11 +84,13 @@ export const StoreSetup: React.FC = () => {
       toast.error("Image upload failed");
     } finally {
       if (field === "logo") setUploadingLogo(false);
+      else setUploadingBanner(false);
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || uploadingLogo || uploadingBanner) return;
     if (!name.trim()) {
       toast.error("Please enter a store name");
       return;
@@ -100,7 +104,7 @@ export const StoreSetup: React.FC = () => {
         description,
         currency,
         shipping_fee: Number(shippingFee) || 0,
-        freeShippingThreshold: Number(freeShippingThreshold) || 0,
+        free_shipping_threshold: Number(freeShippingThreshold) || 0,
         logo_url: logoUrl,
         banner_url: bannerUrl,
         hero_style: "hero1",
@@ -253,6 +257,7 @@ export const StoreSetup: React.FC = () => {
                   type="file"
                   accept="image/*"
                   className="hidden"
+                  disabled={loading || uploadingLogo}
                   onChange={(e) => handleFileUpload(e, "logo")}
                 />
               </label>
@@ -270,11 +275,14 @@ export const StoreSetup: React.FC = () => {
               />
               <label className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-neutral-100 hover:bg-neutral-200 rounded-full text-[11px] font-medium text-neutral-700 cursor-pointer transition">
                 <Upload className="w-3.5 h-3.5" />
-                <span>Upload Banner</span>
+                <span>
+                  {uploadingBanner ? "Uploading..." : "Upload Banner"}
+                </span>
                 <input
                   type="file"
                   accept="image/*"
                   className="hidden"
+                  disabled={loading || uploadingBanner}
                   onChange={(e) => handleFileUpload(e, "banner")}
                 />
               </label>
@@ -283,7 +291,7 @@ export const StoreSetup: React.FC = () => {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={loading || uploadingLogo || uploadingBanner}
             className="w-full py-3 px-5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-full transition shadow-xs shadow-emerald-700/20 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer mt-4"
           >
             <span>
