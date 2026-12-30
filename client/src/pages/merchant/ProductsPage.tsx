@@ -1,6 +1,4 @@
-import React, { useEffect, useState } from "react";
-import { DUMMY_PRODUCTS, DUMMY_CATEGORIES } from "../../assets/assets";
-import { useAuth } from "../../context/AuthContext";
+import React, { useEffect, useRef, useState } from "react";
 import { MerchantLayout } from "../../components/MerchantLayout";
 import { Plus, Search } from "lucide-react";
 import toast from "react-hot-toast";
@@ -42,10 +40,13 @@ export const ProductsPage: React.FC = () => {
   const [editingProduct, setEditingProduct] = useState<ProductItem | null>(
     null,
   );
-  const [uploadingImage, setUploadingImage] = useState(false);
+  const [pendingImageUploads, setPendingImageUploads] = useState(0);
   const [form, setForm] = useState(EMPTY_FORM);
   const [newVariantName, setNewVariantName] = useState("");
   const [newVariantOptions, setNewVariantOptions] = useState("");
+  const savingRef = useRef(false);
+  const pendingImageUploadsRef = useRef(0);
+  const uploadingImage = pendingImageUploads > 0;
 
   const setF = (key: keyof typeof EMPTY_FORM, val: any) =>
     setForm((f) => ({ ...f, [key]: val }));
@@ -104,19 +105,24 @@ export const ProductsPage: React.FC = () => {
     if (!e.target.files?.[0]) return;
     const fd = new FormData();
     fd.append("image", e.target.files[0]);
-    setUploadingImage(true);
+    pendingImageUploadsRef.current += 1;
+    setPendingImageUploads(pendingImageUploadsRef.current);
     try {
       const res = await api.post("/api/upload/single", fd, {
         headers: { "Content-Type": "multipart/form-data" },
       });
       if (res.data.success) {
-        setF("images", [...form.images, res.data.url]);
+        setForm((previous) => ({
+          ...previous,
+          images: [...previous.images, res.data.url],
+        }));
         toast.success("Image uploaded!");
       }
     } catch {
       toast.error("Upload failed");
     } finally {
-      setUploadingImage(false);
+      pendingImageUploadsRef.current -= 1;
+      setPendingImageUploads(pendingImageUploadsRef.current);
     }
   };
 
@@ -176,6 +182,11 @@ export const ProductsPage: React.FC = () => {
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingRef.current) return;
+    if (pendingImageUploadsRef.current > 0) {
+      toast.error("Please wait for image uploads to finish");
+      return;
+    }
     if (!form.name.trim() || !form.price) {
       toast.error("Product name and price are required");
       return;
@@ -193,6 +204,7 @@ export const ProductsPage: React.FC = () => {
       status: form.status,
     };
 
+    savingRef.current = true;
     try {
       const res = editingProduct
         ? await api.put(`/api/products/${editingProduct.id}`, payload)
@@ -204,20 +216,24 @@ export const ProductsPage: React.FC = () => {
       }
     } catch (err: any) {
       toast.error(err.response?.data?.message || "Failed to save product");
+    } finally {
+      savingRef.current = false;
     }
   };
 
   const handleDeleteProduct = async (id: number) => {
-    if (!window.confirm("Are you sure you want to delete this product?"))
-      try {
-        const res = await api.delete(`/api/products/${id}`);
-        if (res.data.success) {
-          toast.success("Product deleted");
-          setProducts((prev) => prev.filter((p) => p.id !== id));
-        }
-      } catch (err: any) {
-        toast.error(err.response?.data?.message || "Delete failed");
+    if (!window.confirm("Are you sure you want to delete this product?")) {
+      return;
+    }
+    try {
+      const res = await api.delete(`/api/products/${id}`);
+      if (res.data.success) {
+        toast.success("Product deleted");
+        setProducts((prev) => prev.filter((p) => p.id !== id));
       }
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || "Delete failed");
+    }
   };
 
   const filtered = products.filter(
