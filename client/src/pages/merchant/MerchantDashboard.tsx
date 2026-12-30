@@ -11,31 +11,108 @@ import {
   ExternalLink,
   ArrowUpRight,
   Plus,
+  RefreshCw,
 } from "lucide-react";
 import { Spinner } from "../../components/common/Spinner";
 import { api } from "../../config/api";
 
+interface MerchantAnalytics {
+  totalRevenue: number;
+  totalOrders: number;
+  pendingOrders: number;
+  avgOrderValue: number;
+  totalProducts: number;
+  lowStockCount: number;
+  recentOrders: Array<{
+    id: number;
+    order_number: string;
+    customer_name: string;
+    total: number | string;
+    payment_status: string | null;
+    order_status: string | null;
+    created_at: string;
+  }>;
+}
+
+const isMerchantAnalytics = (value: unknown): value is MerchantAnalytics => {
+  if (!value || typeof value !== "object") return false;
+  const data = value as Record<string, unknown>;
+  return (
+    [
+      "totalRevenue",
+      "totalOrders",
+      "pendingOrders",
+      "avgOrderValue",
+      "totalProducts",
+      "lowStockCount",
+    ].every(
+      (key) => typeof data[key] === "number" && Number.isFinite(data[key]),
+    ) && Array.isArray(data.recentOrders)
+  );
+};
+
 export const MerchantDashboard: React.FC = () => {
   const { store } = useAuth();
-  const [analytics, setAnalytics] = useState<any>(null);
+  const [analytics, setAnalytics] = useState<MerchantAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
+    let active = true;
     api
       .get("/api/analytics/merchant")
       .then((res) => {
-        if (res.data.success) {
+        if (
+          res.data?.success !== true ||
+          !isMerchantAnalytics(res.data.analytics)
+        ) {
+          throw new Error("Invalid analytics response");
+        }
+        if (active) {
           setAnalytics(res.data.analytics);
         }
       })
-      .catch(console.error)
-      .finally(() => setLoading(false));
-  }, []);
+      .catch((requestError) => {
+        console.error("Failed to load merchant analytics:", requestError);
+        if (active) setError(true);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
 
   if (loading) {
     return (
       <MerchantLayout>
         <Spinner padded />
+      </MerchantLayout>
+    );
+  }
+
+  if (error || !analytics) {
+    return (
+      <MerchantLayout>
+        <div role="alert" className="mt-10 space-y-3">
+          <h1 className="text-xl text-neutral-900">Unable to load dashboard</h1>
+          <p className="text-sm text-neutral-600">
+            Your analytics could not be loaded. Please try again.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setError(false);
+              setLoading(true);
+              setAttempt((previous) => previous + 1);
+            }}
+            className="inline-flex items-center gap-2 rounded-md bg-neutral-900 px-4 py-2 text-sm text-white hover:bg-black"
+          >
+            <RefreshCw className="h-4 w-4" /> Retry
+          </button>
+        </div>
       </MerchantLayout>
     );
   }
@@ -83,7 +160,7 @@ export const MerchantDashboard: React.FC = () => {
               </div>
             </div>
             <p className="text-2xl font-semibold font-mono text-neutral-900 mt-2">
-              ${analytics ? Number(analytics.totalRevenue).toFixed(2) : "0.00"}
+              ${analytics.totalRevenue.toFixed(2)}
             </p>
             <span className="text-[10px] text-neutral-400 mt-1 block">
               From paid transactions
@@ -101,10 +178,10 @@ export const MerchantDashboard: React.FC = () => {
               </div>
             </div>
             <p className="text-2xl font-semibold font-mono text-neutral-900 mt-2">
-              {analytics ? analytics.totalOrders : 0}
+              {analytics.totalOrders}
             </p>
             <span className="text-[10px] text-amber-600 mt-1 block font-medium">
-              {analytics ? analytics.pendingOrders : 0} awaiting fulfillment
+              {analytics.pendingOrders} awaiting fulfillment
             </span>
           </div>
 
@@ -119,10 +196,7 @@ export const MerchantDashboard: React.FC = () => {
               </div>
             </div>
             <p className="text-2xl font-semibold font-mono text-neutral-900 mt-2">
-              $
-              {analytics
-                ? Number(analytics?.averageOrderValue || 0).toFixed(2)
-                : "0.00"}
+              ${analytics.avgOrderValue.toFixed(2)}
             </p>
             <span className="text-[10px] text-neutral-400 mt-1 block">
               Per checkout order
@@ -140,10 +214,10 @@ export const MerchantDashboard: React.FC = () => {
               </div>
             </div>
             <p className="text-2xl font-semibold font-mono text-neutral-900 mt-2">
-              {analytics ? analytics.totalProducts : 0}
+              {analytics.totalProducts}
             </p>
             <span className="text-[10px] text-neutral-500 mt-1 block">
-              {analytics && analytics.lowStockCount > 0 ? (
+              {analytics.lowStockCount > 0 ? (
                 <span className="text-rose-600 font-medium flex items-center gap-1">
                   <AlertTriangle className="w-3 h-3" />{" "}
                   {analytics.lowStockCount} low stock
@@ -168,9 +242,7 @@ export const MerchantDashboard: React.FC = () => {
             </Link>
           </div>
 
-          {analytics &&
-          analytics.recentOrders &&
-          analytics.recentOrders.length > 0 ? (
+          {analytics.recentOrders.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-neutral-50/70 text-neutral-400 font-medium border-b border-neutral-100">
@@ -184,7 +256,7 @@ export const MerchantDashboard: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
-                  {analytics.recentOrders.map((o: any) => (
+                  {analytics.recentOrders.map((o) => (
                     <tr
                       key={o.id}
                       className="hover:bg-neutral-50/50 transition"
