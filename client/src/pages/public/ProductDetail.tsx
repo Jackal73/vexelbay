@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import { DUMMY_STORES, DUMMY_PRODUCTS } from "../../assets/assets";
 import { StoreNavbar } from "../../components/StoreNavbar";
@@ -25,16 +25,28 @@ export const ProductDetail: React.FC = () => {
   const [store, setStore] = useState<any>(null);
   const [relatedProducts, setRelatedProducts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [resolvedRoute, setResolvedRoute] = useState<{
+    storeSlug: string | undefined;
+    productId: string | undefined;
+  } | null>(null);
   const [selectedImage, setSelectedImage] = useState("");
   const [selectedVariants, setSelectedVariants] = useState<
     Record<string, string>
   >({});
   const [quantity, setQuantity] = useState(1);
   const [added, setAdded] = useState(false);
+  const addedTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    setAdded(false);
     if (storeSlug) setStoreSlug(storeSlug);
     fetchProduct();
+    return () => {
+      if (addedTimerRef.current !== null) {
+        window.clearTimeout(addedTimerRef.current);
+        addedTimerRef.current = null;
+      }
+    };
   }, [productId, storeSlug]);
 
   const fetchProduct = () => {
@@ -64,6 +76,7 @@ export const ProductDetail: React.FC = () => {
     } else {
       toast.error("Failed to load product");
     }
+    setResolvedRoute({ storeSlug, productId });
     setLoading(false);
   };
 
@@ -82,12 +95,24 @@ export const ProductDetail: React.FC = () => {
       variant,
       stock: product.stock,
     });
+    if (addedTimerRef.current !== null) {
+      window.clearTimeout(addedTimerRef.current);
+    }
     setAdded(true);
     toast.success(`Added ${quantity} to cart!`);
-    setTimeout(() => setAdded(false), 2000);
+    addedTimerRef.current = window.setTimeout(() => {
+      setAdded(false);
+      addedTimerRef.current = null;
+    }, 2000);
   };
 
-  if (loading) return <Spinner fullScreen />;
+  if (
+    loading ||
+    !resolvedRoute ||
+    resolvedRoute.storeSlug !== storeSlug ||
+    resolvedRoute.productId !== productId
+  )
+    return <Spinner fullScreen />;
 
   if (
     !product ||
