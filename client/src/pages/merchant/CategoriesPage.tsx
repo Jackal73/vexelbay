@@ -1,7 +1,6 @@
-import React, { useEffect, useState } from "react";
-import { useAuth } from "../../context/AuthContext";
+import React, { useEffect, useRef, useState } from "react";
 import { MerchantLayout } from "../../components/MerchantLayout";
-import { Plus, Trash2, FolderTree } from "lucide-react";
+import { Plus, Trash2, FolderTree, RefreshCw } from "lucide-react";
 import { Spinner } from "../../components/common/Spinner";
 import toast from "react-hot-toast";
 import { api } from "../../config/api";
@@ -10,26 +9,40 @@ export const CategoriesPage: React.FC = () => {
   const [categories, setCategories] = useState<any[]>([]);
   const [name, setName] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const latestRequest = useRef(0);
 
   useEffect(() => {
     fetchCategories();
+    return () => {
+      latestRequest.current++;
+    };
   }, []);
 
   const fetchCategories = async () => {
+    const requestId = ++latestRequest.current;
     setLoading(true);
+    setLoadError(false);
     try {
       const storeRes = await api.get("/api/stores/me");
-      if (storeRes.data.success) {
-        const res = await api.get(
-          `/api/categories?storeId=${storeRes.data.store.id}`,
-        );
-        if (res.data.success) setCategories(res.data.categories);
+      if (!storeRes.data?.success || !storeRes.data.store?.id) {
+        throw new Error("Could not load store");
+      }
+      const res = await api.get(
+        `/api/categories?storeId=${storeRes.data.store.id}`,
+      );
+      if (!res.data?.success || !Array.isArray(res.data.categories)) {
+        throw new Error("Could not load categories");
+      }
+      if (requestId === latestRequest.current) {
+        setCategories(res.data.categories);
       }
     } catch (err) {
       console.error(err);
+      if (requestId === latestRequest.current) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   };
 
@@ -109,12 +122,28 @@ export const CategoriesPage: React.FC = () => {
             <h2 className="font-medium text-neutral-900">
               Catalog Collections
             </h2>
-            <span className="text-xs text-neutral-400 font-mono">
-              {categories.length} total
-            </span>
+            {!loading && !loadError && (
+              <span className="text-xs text-neutral-400 font-mono">
+                {categories.length} total
+              </span>
+            )}
           </div>
           {loading ? (
             <Spinner padded />
+          ) : loadError ? (
+            <div
+              role="alert"
+              className="p-8 text-center text-sm text-neutral-700"
+            >
+              <p>Unable to load categories. Please try again.</p>
+              <button
+                type="button"
+                onClick={fetchCategories}
+                className="mt-3 inline-flex items-center gap-2 rounded-md bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-black"
+              >
+                <RefreshCw className="h-3.5 w-3.5" /> Retry
+              </button>
+            </div>
           ) : categories.length === 0 ? (
             <p className="p-12 text-center text-xs text-neutral-400 font-mono">
               No categories created yet.
