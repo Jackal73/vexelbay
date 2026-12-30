@@ -127,7 +127,11 @@ export const ProductsPage: React.FC = () => {
   };
 
   const handleAddVariantGroup = () => {
-    if (!newVariantName.trim() || !newVariantOptions.trim()) {
+    const options = newVariantOptions
+      .split(",")
+      .map((option) => option.trim())
+      .filter(Boolean);
+    if (!newVariantName.trim() || options.length === 0) {
       toast.error("Provide variant name and comma-separated options");
       return;
     }
@@ -135,10 +139,7 @@ export const ProductsPage: React.FC = () => {
       ...form.variants,
       {
         name: newVariantName.trim(),
-        options: newVariantOptions
-          .split(",")
-          .map((o) => o.trim())
-          .filter(Boolean),
+        options,
       },
     ]);
     setNewVariantName("");
