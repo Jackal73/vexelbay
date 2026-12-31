@@ -1,5 +1,4 @@
 import React, { useEffect, useState, useRef } from "react";
-import { DUMMY_STORES } from "../../assets/assets";
 import { useAuth } from "../../context/AuthContext";
 import { MerchantLayout } from "../../components/MerchantLayout";
 import toast from "react-hot-toast";
