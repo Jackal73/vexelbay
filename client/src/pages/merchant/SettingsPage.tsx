@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from "react";
+import { Navigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { MerchantLayout } from "../../components/MerchantLayout";
 import toast from "react-hot-toast";
@@ -13,7 +14,7 @@ import { StoreAccentColorSelector } from "../../components/merchant/settings/Sto
 import { api } from "../../config/api";
 
 export const SettingsPage: React.FC = () => {
-  const { store, setStore } = useAuth();
+  const { store, setStore, loading: authLoading } = useAuth();
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -25,69 +26,78 @@ export const SettingsPage: React.FC = () => {
   const [heroStyle, setHeroStyle] = useState<HeroStyleType>("hero1");
   const [accentColor, setAccentColor] = useState("#059669");
   const [loading, setLoading] = useState(true);
+  const [draftStoreId, setDraftStoreId] = useState<string | number | null>(
+    null,
+  );
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
+  const uploadGenerationRef = useRef({ logo: 0, banner: 0 });
+  const activeUploadsRef = useRef({ logo: 0, banner: 0 });
+  const savingRef = useRef(false);
 
   const accentColorTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
+  const accentColorGenerationRef = useRef(0);
+  const latestAccentColorRef = useRef(accentColor);
+  const accentColorSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  const queueAccentColorWrite = <T,>(write: () => Promise<T>): Promise<T> => {
+    const queuedWrite = accentColorSaveQueueRef.current.then(write, write);
+    accentColorSaveQueueRef.current = queuedWrite.then(
+      () => undefined,
+      () => undefined,
+    );
+    return queuedWrite;
+  };
 
   useEffect(() => {
     return () => {
       if (accentColorTimeoutRef.current) {
         clearTimeout(accentColorTimeoutRef.current);
       }
+      accentColorGenerationRef.current++;
     };
   }, []);
 
   useEffect(() => {
-    if (store) {
-      setName(store.name || "");
-      setDescription(store.description || "");
-      setCurrency(store.currency || "USD");
-      setLogoUrl(store.logo_url || "");
-      setBannerUrl(store.banner_url || "");
-      setShippingFee(store.shipping_fee?.toString() || "0");
-      setFreeShippingThreshold(
-        store.free_shipping_threshold?.toString() || "0",
-      );
-      setHeroStyle((store.hero_style as HeroStyleType) || "hero1");
-      setAccentColor(store.accent_color || "#059669");
-      setLoading(false);
-      // } else {
-      //   api
-      //     .get("/api/stores/me")
-      //     .then((res) => {
-      //       if (res.data.success) {
-      //         const s = res.data.store;
-      //         setStore(s);
-      //         setName(s.name || "");
-      //         setDescription(s.description || "");
-      //         setCurrency(s.currency || "USD");
-      //         setLogoUrl(s.logo_url || "");
-      //         setBannerUrl(s.banner_url || "");
-      //         setShippingFee(s.shipping_fee?.toString() || "0");
-      //         setFreeShippingThreshold(
-      //           s.free_shipping_threshold?.toString() || "0",
-      //         );
-      //         setHeroStyle((s.hero_style as HeroStyleType) || "hero1");
-      //         setAccentColor(s.accent_color || "#059669");
-      //       }
-      //     })
-      //     .catch(console.error)
-      //     .finally(() => setLoading(false));
+    if (!store) {
+      setDraftStoreId(null);
+      return;
     }
-  }, [store]);
+    if (draftStoreId === store.id) return;
+
+    setName(store.name || "");
+    setDescription(store.description || "");
+    setCurrency(store.currency || "USD");
+    setLogoUrl(store.logo_url || "");
+    setBannerUrl(store.banner_url || "");
+    setShippingFee(store.shipping_fee?.toString() || "0");
+    setFreeShippingThreshold(store.free_shipping_threshold?.toString() || "0");
+    setHeroStyle((store.hero_style as HeroStyleType) || "hero1");
+    const storeAccentColor = store.accent_color || "#059669";
+    latestAccentColorRef.current = storeAccentColor;
+    setAccentColor(storeAccentColor);
+    setDraftStoreId(store.id);
+    setLoading(false);
+  }, [store, draftStoreId]);
+
+  useEffect(() => {
+    if (!authLoading && !store) setLoading(false);
+  }, [authLoading, store]);
 
   const handleFileUpload = async (
     e: React.ChangeEvent<HTMLInputElement>,
     field: "logo" | "banner",
   ) => {
+    if (savingRef.current) return;
     if (!e.target.files || !e.target.files[0]) return;
     const file = e.target.files[0];
     const fd = new FormData();
     fd.append("image", file);
+    const uploadGeneration = ++uploadGenerationRef.current[field];
+    activeUploadsRef.current[field]++;
 
     if (field === "logo") setUploadingLogo(true);
     else setUploadingBanner(true);
@@ -96,23 +106,33 @@ export const SettingsPage: React.FC = () => {
       const res = await api.post("/api/upload/single", fd, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      if (res.data.success) {
+      if (
+        res.data.success &&
+        uploadGeneration === uploadGenerationRef.current[field]
+      ) {
         if (field === "logo") setLogoUrl(res.data.url);
         else setBannerUrl(res.data.url);
         toast.success("Image uploaded!");
       }
     } catch {
-      toast.error("Upload failed");
+      if (uploadGeneration === uploadGenerationRef.current[field]) {
+        toast.error("Upload failed");
+      }
     } finally {
-      if (field === "logo") setUploadingLogo(false);
-      else setUploadingBanner(false);
+      activeUploadsRef.current[field] = Math.max(
+        0,
+        activeUploadsRef.current[field] - 1,
+      );
+      const hasPendingUploads = activeUploadsRef.current[field] > 0;
+      if (field === "logo") setUploadingLogo(hasPendingUploads);
+      else setUploadingBanner(hasPendingUploads);
     }
   };
 
   const handleHeroStyleChange = async (newStyle: HeroStyleType) => {
     setHeroStyle(newStyle);
     try {
-      const res = await api.put("/api/stores/me", { here_style: newStyle });
+      const res = await api.put("/api/stores/me", { hero_style: newStyle });
       if (res.data.success) {
         setStore(res.data.store);
         toast.success("Hero layout saved!");
@@ -123,40 +143,62 @@ export const SettingsPage: React.FC = () => {
   };
 
   const handleAccentColorChange = (newColor: string) => {
+    latestAccentColorRef.current = newColor;
     setAccentColor(newColor);
+    const generation = ++accentColorGenerationRef.current;
     if (accentColorTimeoutRef.current) {
       clearTimeout(accentColorTimeoutRef.current);
     }
-    accentColorTimeoutRef.current = setTimeout(async () => {
-      try {
-        const res = await api.put("/api/stores/me", { accent_color: newColor });
-        if (res.data.success) {
-          setStore(res.data.store);
-          toast.success("Accent color saved!");
-        }
-      } catch (err: any) {
-        toast.error(
-          err.response?.data?.message || "Failed to save accent color",
-        );
-      }
+    accentColorTimeoutRef.current = setTimeout(() => {
+      void queueAccentColorWrite(async () => {
+        if (generation !== accentColorGenerationRef.current) return null;
+        return api.put("/api/stores/me", { accent_color: newColor });
+      })
+        .then((res) => {
+          if (
+            res?.data.success &&
+            generation === accentColorGenerationRef.current
+          ) {
+            setStore(res.data.store);
+            toast.success("Accent color saved!");
+          }
+        })
+        .catch((err: any) => {
+          if (generation === accentColorGenerationRef.current) {
+            toast.error(
+              err.response?.data?.message || "Failed to save accent color",
+            );
+          }
+        });
     }, 350);
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingRef.current) return;
+    if (
+      activeUploadsRef.current.logo > 0 ||
+      activeUploadsRef.current.banner > 0
+    ) {
+      toast.error("Please wait for image uploads to finish before saving");
+      return;
+    }
+    savingRef.current = true;
     setSaving(true);
     try {
-      const res = await api.put("/api/stores/me", {
-        name: name.trim(),
-        description: description.trim(),
-        currency,
-        logo_url: logoUrl,
-        banner_url: bannerUrl,
-        shipping_fee: Number(shippingFee) || 0,
-        free_shipping_threshold: Number(freeShippingThreshold) || 0,
-        hero_style: heroStyle,
-        accent_color: accentColor,
-      });
+      const res = await queueAccentColorWrite(() =>
+        api.put("/api/stores/me", {
+          name: name.trim(),
+          description: description.trim(),
+          currency,
+          logo_url: logoUrl,
+          banner_url: bannerUrl,
+          shipping_fee: Number(shippingFee) || 0,
+          free_shipping_threshold: Number(freeShippingThreshold) || 0,
+          hero_style: heroStyle,
+          accent_color: latestAccentColorRef.current,
+        }),
+      );
       if (res.data.success) {
         setStore(res.data.store);
         toast.success("Store settings updated successfully!");
@@ -164,17 +206,20 @@ export const SettingsPage: React.FC = () => {
     } catch (err: any) {
       toast.error(err.response?.data?.message || "Failed to update settings");
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
-  if (loading) {
+  if (authLoading || loading || (store && draftStoreId !== store.id)) {
     return (
       <MerchantLayout>
         <Spinner padded />
       </MerchantLayout>
     );
   }
+
+  if (!store) return <Navigate to="/merchant/store-setup" replace />;
 
   return (
     <MerchantLayout>
@@ -213,6 +258,7 @@ export const SettingsPage: React.FC = () => {
             onFileUpload={handleFileUpload}
             uploadingLogo={uploadingLogo}
             uploadingBanner={uploadingBanner}
+            uploadsDisabled={saving}
           />
 
           {/* Shipping Configuration */}
@@ -225,7 +271,7 @@ export const SettingsPage: React.FC = () => {
 
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || uploadingLogo || uploadingBanner}
             className="py-3 px-7 text-white bg-emerald-600 text-xs font-semibold rounded-full transition disabled:opacity-50 cursor-pointer shadow-xs active:scale-[0.98]"
           >
             {saving ? "Saving Changes..." : "Save Store Settings"}
