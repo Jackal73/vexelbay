@@ -41,11 +41,11 @@ export const SettingsPage: React.FC = () => {
   );
   const accentColorGenerationRef = useRef(0);
   const latestAccentColorRef = useRef(accentColor);
-  const accentColorSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const storeSettingsSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
 
-  const queueAccentColorWrite = <T,>(write: () => Promise<T>): Promise<T> => {
-    const queuedWrite = accentColorSaveQueueRef.current.then(write, write);
-    accentColorSaveQueueRef.current = queuedWrite.then(
+  const queueStoreSettingsWrite = <T,>(write: () => Promise<T>): Promise<T> => {
+    const queuedWrite = storeSettingsSaveQueueRef.current.then(write, write);
+    storeSettingsSaveQueueRef.current = queuedWrite.then(
       () => undefined,
       () => undefined,
     );
@@ -92,8 +92,10 @@ export const SettingsPage: React.FC = () => {
     field: "logo" | "banner",
   ) => {
     if (savingRef.current) return;
-    if (!e.target.files || !e.target.files[0]) return;
-    const file = e.target.files[0];
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    input.value = "";
     const fd = new FormData();
     fd.append("image", file);
     const uploadGeneration = ++uploadGenerationRef.current[field];
@@ -129,17 +131,22 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleHeroStyleChange = async (newStyle: HeroStyleType) => {
+  const handleHeroStyleChange = (newStyle: HeroStyleType) => {
     setHeroStyle(newStyle);
-    try {
-      const res = await api.put("/api/stores/me", { hero_style: newStyle });
-      if (res.data.success) {
-        setStore(res.data.store);
-        toast.success("Hero layout saved!");
-      }
-    } catch (err: any) {
-      toast.error(err.response?.data?.message || "Failed to save hero layout");
-    }
+    void queueStoreSettingsWrite(() =>
+      api.put("/api/stores/me", { hero_style: newStyle }),
+    )
+      .then((res) => {
+        if (res.data.success) {
+          setStore(res.data.store);
+          toast.success("Hero layout saved!");
+        }
+      })
+      .catch((err: any) => {
+        toast.error(
+          err.response?.data?.message || "Failed to save hero layout",
+        );
+      });
   };
 
   const handleAccentColorChange = (newColor: string) => {
@@ -150,7 +157,7 @@ export const SettingsPage: React.FC = () => {
       clearTimeout(accentColorTimeoutRef.current);
     }
     accentColorTimeoutRef.current = setTimeout(() => {
-      void queueAccentColorWrite(async () => {
+      void queueStoreSettingsWrite(async () => {
         if (generation !== accentColorGenerationRef.current) return null;
         return api.put("/api/stores/me", { accent_color: newColor });
       })
@@ -186,7 +193,7 @@ export const SettingsPage: React.FC = () => {
     savingRef.current = true;
     setSaving(true);
     try {
-      const res = await queueAccentColorWrite(() =>
+      const res = await queueStoreSettingsWrite(() =>
         api.put("/api/stores/me", {
           name: name.trim(),
           description: description.trim(),
