@@ -323,7 +323,7 @@ export const updateOrderStatus = async (
       const { receipt_token: _receiptToken, ...currentOrder } = current;
       res.status(409).json({
         success: false,
-        message: "Order status changed. Applying your latest update.",
+        message: "Order status changed. Please try again.",
         currentOrder,
       });
       return;
