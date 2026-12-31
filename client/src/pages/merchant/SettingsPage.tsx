@@ -14,7 +14,7 @@ import { StoreAccentColorSelector } from "../../components/merchant/settings/Sto
 import { api } from "../../config/api";
 
 export const SettingsPage: React.FC = () => {
-  const { store, setStore, loading: authLoading } = useAuth();
+  const { user, store, setStore, loading: authLoading } = useAuth();
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -42,9 +42,24 @@ export const SettingsPage: React.FC = () => {
   const accentColorGenerationRef = useRef(0);
   const latestAccentColorRef = useRef(accentColor);
   const storeSettingsSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const activeAccountIdRef = useRef<string | number | null>(user?.id ?? null);
+  activeAccountIdRef.current = user?.id ?? null;
 
-  const queueStoreSettingsWrite = <T,>(write: () => Promise<T>): Promise<T> => {
-    const queuedWrite = storeSettingsSaveQueueRef.current.then(write, write);
+  const queueStoreSettingsWrite = <T,>(
+    accountId: string | number | null,
+    write: () => Promise<T>,
+  ): Promise<T | null> => {
+    const writeForAccount = async () => {
+      if (accountId === null || activeAccountIdRef.current !== accountId) {
+        return null;
+      }
+      const result = await write();
+      return activeAccountIdRef.current === accountId ? result : null;
+    };
+    const queuedWrite = storeSettingsSaveQueueRef.current.then(
+      writeForAccount,
+      writeForAccount,
+    );
     storeSettingsSaveQueueRef.current = queuedWrite.then(
       () => undefined,
       () => undefined,
@@ -133,11 +148,12 @@ export const SettingsPage: React.FC = () => {
 
   const handleHeroStyleChange = (newStyle: HeroStyleType) => {
     setHeroStyle(newStyle);
-    void queueStoreSettingsWrite(() =>
+    const accountId = user?.id ?? null;
+    void queueStoreSettingsWrite(accountId, () =>
       api.put("/api/stores/me", { hero_style: newStyle }),
     )
       .then((res) => {
-        if (res.data.success) {
+        if (res?.data.success) {
           setStore(res.data.store);
           toast.success("Hero layout saved!");
         }
@@ -152,12 +168,13 @@ export const SettingsPage: React.FC = () => {
   const handleAccentColorChange = (newColor: string) => {
     latestAccentColorRef.current = newColor;
     setAccentColor(newColor);
+    const accountId = user?.id ?? null;
     const generation = ++accentColorGenerationRef.current;
     if (accentColorTimeoutRef.current) {
       clearTimeout(accentColorTimeoutRef.current);
     }
     accentColorTimeoutRef.current = setTimeout(() => {
-      void queueStoreSettingsWrite(async () => {
+      void queueStoreSettingsWrite(accountId, async () => {
         if (generation !== accentColorGenerationRef.current) return null;
         return api.put("/api/stores/me", { accent_color: newColor });
       })
@@ -192,8 +209,9 @@ export const SettingsPage: React.FC = () => {
     }
     savingRef.current = true;
     setSaving(true);
+    const accountId = user?.id ?? null;
     try {
-      const res = await queueStoreSettingsWrite(() =>
+      const res = await queueStoreSettingsWrite(accountId, () =>
         api.put("/api/stores/me", {
           name: name.trim(),
           description: description.trim(),
@@ -206,7 +224,7 @@ export const SettingsPage: React.FC = () => {
           accent_color: latestAccentColorRef.current,
         }),
       );
-      if (res.data.success) {
+      if (res?.data.success) {
         setStore(res.data.store);
         toast.success("Store settings updated successfully!");
       }
