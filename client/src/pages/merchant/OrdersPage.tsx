@@ -1,4 +1,3 @@
-import React from "react";
 import { MerchantLayout } from "../../components/MerchantLayout";
 import toast from "react-hot-toast";
 import {
@@ -6,23 +5,31 @@ import {
   type OrderItem,
 } from "../../components/merchant/orders/OrderTable";
 import { OrderDetailModal } from "../../components/merchant/orders/OrderDetailModal";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../config/api";
 
 export const OrdersPage: React.FC = () => {
   const [orders, setOrders] = useState<OrderItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [filterStatus, setFilterStatus] = useState("all");
   const [selectedOrder, setSelectedOrder] = useState<OrderItem | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [trackingInput, setTrackingInput] = useState("");
+  const latestRequest = useRef(0);
+  const ordersRef = useRef<OrderItem[]>([]);
+  const statusUpdateSequence = useRef(new Map<number, number>());
+  const pendingStatusUpdates = useRef(0);
 
   useEffect(() => {
     fetchOrders();
   }, [filterStatus]);
 
   const fetchOrders = async () => {
+    const requestId = ++latestRequest.current;
     setLoading(true);
+    setLoadError(false);
+    setOrders([]);
 
     try {
       const url =
@@ -30,11 +37,18 @@ export const OrdersPage: React.FC = () => {
           ? `/api/orders/merchant?status=${filterStatus}`
           : "/api/orders/merchant";
       const res = await api.get(url);
-      if (res.data.success) setOrders(res.data.orders);
+      if (!res.data?.success || !Array.isArray(res.data.orders)) {
+        throw new Error("Unable to load orders");
+      }
+      if (requestId === latestRequest.current) {
+        ordersRef.current = res.data.orders;
+        setOrders(res.data.orders);
+      }
     } catch (err) {
       console.error(err);
+      if (requestId === latestRequest.current) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (requestId === latestRequest.current) setLoading(false);
     }
   };
 
@@ -44,24 +58,80 @@ export const OrdersPage: React.FC = () => {
     tracking?: string,
     payment?: string,
   ) => {
+    const currentOrder = ordersRef.current.find(
+      (order) => order.id === orderId,
+    );
+    if (!currentOrder) return;
+
+    const sequence = (statusUpdateSequence.current.get(orderId) || 0) + 1;
+    statusUpdateSequence.current.set(orderId, sequence);
+    const optimisticOrder = {
+      ...currentOrder,
+      order_status: status,
+      ...(tracking !== undefined && { tracking_number: tracking }),
+      ...(payment !== undefined && { payment_status: payment }),
+    };
+    ordersRef.current = ordersRef.current.map((order) =>
+      order.id === orderId ? optimisticOrder : order,
+    );
+    setOrders(ordersRef.current);
+    setSelectedOrder((current) =>
+      current?.id === orderId ? optimisticOrder : current,
+    );
+
+    pendingStatusUpdates.current += 1;
     setUpdatingStatus(true);
     try {
-      const res = await api.patch(`/api/orders/merchant/${orderId}/status`, {
-        order_status: status,
-        ...(tracking !== undefined && { tracking_number: tracking }),
-        ...(payment !== undefined && { payment_status: payment }),
-      });
-      if (res.data.success) {
+      let expectedStatus = currentOrder.order_status;
+      let response: {
+        data: { success: boolean; order: OrderItem };
+      } | null = null;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+          response = await api.patch(`/api/orders/merchant/${orderId}/status`, {
+            order_status: status,
+            expected_order_status: expectedStatus,
+            ...(tracking !== undefined && { tracking_number: tracking }),
+            ...(payment !== undefined && { payment_status: payment }),
+          });
+          break;
+        } catch (err: any) {
+          if (
+            statusUpdateSequence.current.get(orderId) !== sequence ||
+            err.response?.status !== 409 ||
+            !err.response.data.currentOrder?.order_status ||
+            attempt === 2
+          ) {
+            throw err;
+          }
+          expectedStatus = err.response.data.currentOrder.order_status;
+        }
+      }
+
+      if (!response) throw new Error("Unable to update order status");
+      if (response.data.success) {
         toast.success("Order status updated!");
-        setOrders((prev) =>
-          prev.map((o) => (o.id === orderId ? res.data.order : o)),
-        );
-        if (selectedOrder?.id === orderId) setSelectedOrder(res.data.order);
+        if (statusUpdateSequence.current.get(orderId) === sequence) {
+          ordersRef.current = ordersRef.current.map((order) =>
+            order.id === orderId ? response.data.order : order,
+          );
+          setOrders(ordersRef.current);
+          setSelectedOrder((current) =>
+            current?.id === orderId ? response.data.order : current,
+          );
+        }
       }
     } catch (err: any) {
-      toast.error(err.response?.data?.message || "Failed to update order");
+      if (statusUpdateSequence.current.get(orderId) === sequence) {
+        toast.error(err.response?.data?.message || "Failed to update order");
+        fetchOrders();
+      }
     } finally {
-      setUpdatingStatus(false);
+      pendingStatusUpdates.current = Math.max(
+        0,
+        pendingStatusUpdates.current - 1,
+      );
+      setUpdatingStatus(pendingStatusUpdates.current > 0);
     }
   };
 
@@ -74,6 +144,8 @@ export const OrdersPage: React.FC = () => {
         <OrderTable
           orders={orders}
           loading={loading}
+          loadError={loadError}
+          onRetry={fetchOrders}
           filterStatus={filterStatus}
           onFilterChange={setFilterStatus}
           onUpdateOrderStatus={(id, status) => handleUpdateOrder(id, status)}

@@ -246,7 +246,12 @@ export const updateOrderStatus = async (
     }
 
     const { id } = req.params;
-    const { order_status, tracking_number, payment_status } = req.body;
+    const {
+      order_status,
+      tracking_number,
+      payment_status,
+      expected_order_status,
+    } = req.body;
 
     const hasOrderStatus =
       order_status !== undefined &&
@@ -264,6 +269,8 @@ export const updateOrderStatus = async (
       (hasPaymentStatus &&
         (typeof payment_status !== "string" ||
           !PAYMENT_STATUSES.has(payment_status.trim()))) ||
+      typeof expected_order_status !== "string" ||
+      !ORDER_STATUSES.has(expected_order_status.trim()) ||
       (tracking_number !== undefined &&
         tracking_number !== null &&
         typeof tracking_number !== "string")
@@ -283,8 +290,12 @@ export const updateOrderStatus = async (
       return;
     }
 
-    const updated = await prisma.orders.update({
-      where: { id: Number(id) },
+    const updateResult = await prisma.orders.updateMany({
+      where: {
+        id: Number(id),
+        store_id: store.id,
+        order_status: expected_order_status.trim(),
+      },
       data: {
         order_status: hasOrderStatus
           ? order_status.trim()
@@ -301,6 +312,30 @@ export const updateOrderStatus = async (
       },
     });
 
+    if (updateResult.count === 0) {
+      const current = await prisma.orders.findFirst({
+        where: { id: Number(id), store_id: store.id },
+      });
+      if (!current) {
+        res.status(404).json({ success: false, message: "Order not found" });
+        return;
+      }
+      const { receipt_token: _receiptToken, ...currentOrder } = current;
+      res.status(409).json({
+        success: false,
+        message: "Order status changed. Applying your latest update.",
+        currentOrder,
+      });
+      return;
+    }
+
+    const updated = await prisma.orders.findFirst({
+      where: { id: Number(id), store_id: store.id },
+    });
+    if (!updated) {
+      res.status(404).json({ success: false, message: "Order not found" });
+      return;
+    }
     const { receipt_token: _receiptToken, ...orderResponse } = updated;
     res.json({
       success: true,
