@@ -73,6 +73,7 @@ export const SettingsPage: React.FC = () => {
         clearTimeout(accentColorTimeoutRef.current);
       }
       accentColorGenerationRef.current++;
+      activeAccountIdRef.current = null;
     };
   }, []);
 
